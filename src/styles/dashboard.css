@@ -1,6 +1,10 @@
 .dashboard-layout {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
   background-color: var(--bg);
 }
 
@@ -134,6 +138,7 @@
 .folder-tile {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   border-radius: var(--radius-lg);
   background-color: var(--card-bg);
   border: 1px solid var(--border);
@@ -494,7 +499,7 @@
 /* Notes Grid */
 .notes-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: 18px;
 }
 
@@ -521,7 +526,49 @@
 /* Mobile breakpoint (<= 640px) */
 @media (max-width: 640px) {
   .dashboard-content {
-    padding: 18px 16px 32px;
+    padding: 16px 14px calc(28px + env(safe-area-inset-bottom));
+  }
+
+  .folders-section {
+    margin-bottom: 22px;
+  }
+
+  .folders-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .folder-add-tile {
+    min-height: 126px;
+  }
+
+  .folder-tile {
+    padding: 8px 8px 12px;
+  }
+
+  .folder-body {
+    width: 50px;
+    height: 38px;
+    font-size: 0.86rem;
+  }
+
+  .folder-tile-actions {
+    opacity: 1;
+  }
+
+  .folder-tile-action {
+    width: 30px;
+    height: 30px;
+  }
+
+  .folder-view-header {
+    gap: 10px;
+  }
+
+  .folder-view-header h1,
+  .breadcrumb-current {
+    font-size: 1.05rem;
+    overflow-wrap: anywhere;
   }
 
   .welcome-banner {
@@ -545,15 +592,23 @@
   .notes-toolbar {
     flex-direction: column;
     align-items: flex-start;
+    gap: 12px;
   }
 
   .toolbar-controls {
     width: 100%;
     flex-wrap: wrap;
+    gap: 8px;
   }
 
   .sort-control {
-    flex: 1;
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  .sort-select {
+    width: 100%;
+    font-size: 16px;
   }
 
   .toolbar-new-btn {
@@ -563,5 +618,19 @@
   .notes-grid {
     grid-template-columns: 1fr;
     gap: 14px;
+  }
+}
+
+@media (max-width: 380px) {
+  .dashboard-content {
+    padding: 14px 12px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .folders-strip {
+    gap: 8px;
+  }
+
+  .folders-title-group h1 {
+    font-size: 1.12rem;
   }
 }

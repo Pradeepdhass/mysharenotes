@@ -1,9 +1,11 @@
 .auth-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background:
     radial-gradient(circle at 12% 18%, rgba(15, 118, 110, 0.12), transparent 42%),
     radial-gradient(circle at 88% 82%, rgba(2, 132, 199, 0.08), transparent 44%),
@@ -176,8 +178,14 @@
   font-weight: 600;
 }
 
+@media (max-width: 640px) {
+  .input-wrapper input {
+    font-size: 16px;
+  }
+}
+
 @media (max-width: 480px) {
   .auth-card {
-    padding: 24px 20px;
+    padding: 22px 18px;
   }
 }

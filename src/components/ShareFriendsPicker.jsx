@@ -73,7 +73,7 @@ export default function ShareFriendsPicker({
           id={inputId}
           type="text"
           className={`modal-input ${memberError ? 'has-error' : ''}`}
-          placeholder="Search friend by name or enter email"
+          placeholder="Search name or enter email"
           value={memberInput}
           onChange={(e) => {
             onMemberInputChange(e.target.value);
