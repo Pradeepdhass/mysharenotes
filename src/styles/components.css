@@ -1564,6 +1564,67 @@
   color: var(--danger);
 }
 
+.quick-friends-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  background-color: var(--bg);
+}
+
+.quick-friends-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.quick-friends-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-friend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--card-bg);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--transition), background-color var(--transition),
+    color var(--transition);
+}
+
+.quick-friend-chip:hover:not(:disabled) {
+  border-color: var(--primary);
+  background-color: var(--primary-soft);
+  color: var(--primary);
+}
+
+.quick-friend-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.quick-friend-email {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.quick-friend-chip:hover:not(:disabled) .quick-friend-email {
+  color: var(--primary);
+}
+
 .shared-modal-title {
   margin-top: 2px;
 }

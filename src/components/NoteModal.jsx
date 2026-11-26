@@ -12,11 +12,11 @@ import {
   Pin,
   Trash2,
   UploadCloud,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import ShareFriendsPicker from './ShareFriendsPicker';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_SHARED_MEMBERS,
@@ -76,6 +76,7 @@ export default function NoteModal({
   defaultFolderId = '',
   folders = [],
   currentUserEmail = '',
+  suggestedFriends = [],
   focusShareSection = false,
   onClose,
   onSave,
@@ -307,38 +308,6 @@ export default function NoteModal({
     } finally {
       setOpeningFile(false);
     }
-  };
-
-  const handleAddMember = () => {
-    const candidate = memberEmailInput.trim().toLowerCase();
-    if (!candidate) {
-      setMemberError("Enter a friend's email address.");
-      return;
-    }
-    if (!EMAIL_PATTERN.test(candidate)) {
-      setMemberError('Please enter a valid email address.');
-      return;
-    }
-    if (normalizedOwnEmail && candidate === normalizedOwnEmail) {
-      setMemberError('You already own this note.');
-      return;
-    }
-    if (sharedWith.includes(candidate)) {
-      setMemberError('This friend is already added.');
-      return;
-    }
-    if (sharedWith.length >= MAX_SHARED_MEMBERS) {
-      setMemberError(`You can share with up to ${MAX_SHARED_MEMBERS} friends.`);
-      return;
-    }
-
-    setSharedWith((prev) => [...prev, candidate]);
-    setMemberEmailInput('');
-    setMemberError('');
-  };
-
-  const handleRemoveMember = (emailToRemove) => {
-    setSharedWith((prev) => prev.filter((email) => email !== emailToRemove));
   };
 
   const handleSubmit = async (event) => {
@@ -747,57 +716,21 @@ export default function NoteModal({
               )}
             </div>
 
-            <div className="form-group">
-              <label htmlFor="note-member-input">Share with Friends</label>
-              <div className="share-input-row">
-                <input
-                  ref={memberInputRef}
-                  id="note-member-input"
-                  type="email"
-                  className={`modal-input ${memberError ? 'has-error' : ''}`}
-                  placeholder="Friend's email address"
-                  value={memberEmailInput}
-                  onChange={(e) => {
-                    setMemberEmailInput(e.target.value);
-                    if (memberError) setMemberError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddMember();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary share-add-btn"
-                  onClick={handleAddMember}
-                  disabled={saving}
-                >
-                  <UserPlus size={16} />
-                  Add
-                </button>
-              </div>
-              {memberError && <p className="field-error">{memberError}</p>}
-
-              {sharedWith.length > 0 && (
-                <div className="member-chips" style={{ marginTop: 8 }}>
-                  {sharedWith.map((email) => (
-                    <span key={email} className="member-chip">
-                      <span>{email}</span>
-                      <button
-                        type="button"
-                        className="member-remove-btn"
-                        onClick={() => handleRemoveMember(email)}
-                        aria-label={`Remove ${email}`}
-                      >
-                        <X size={13} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ShareFriendsPicker
+              inputId="note-member-input"
+              label="Share with Friends"
+              inputRef={memberInputRef}
+              memberInput={memberEmailInput}
+              onMemberInputChange={setMemberEmailInput}
+              memberError={memberError}
+              onMemberErrorChange={setMemberError}
+              selectedEmails={sharedWith}
+              onChangeSelectedEmails={setSharedWith}
+              suggestedFriends={suggestedFriends}
+              currentUserEmail={currentUserEmail}
+              disabled={saving}
+              emptyHint="Pick a registered friend or type an email to share this note."
+            />
 
             <div className="form-group">
               <label htmlFor="note-attachment-input">

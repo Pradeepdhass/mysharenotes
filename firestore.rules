@@ -83,6 +83,43 @@ service cloud.firestore {
         && (!('sharedWith' in data) || (data.sharedWith is list && data.sharedWith.size() <= 50));
     }
 
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'friends', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 255
+        && (request.auth.token.email == null || data.email == request.auth.token.email)
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120
+        && data.updatedAt is timestamp
+        && (!('friends' in data) || (data.friends is list && data.friends.size() <= 100));
+    }
+
+    function isValidDirectoryEntry(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 255
+        && (request.auth.token.email == null || data.email == request.auth.token.email)
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated() && request.auth.uid == userId;
+      allow create, update: if isAuthenticated()
+        && request.auth.uid == userId
+        && isValidUserProfile(request.resource.data, userId);
+      allow delete: if false;
+    }
+
+    match /userDirectory/{userId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && request.auth.uid == userId
+        && isValidDirectoryEntry(request.resource.data, userId);
+      allow delete: if false;
+    }
+
     match /notes/{noteId} {
       allow read: if isOwner() || isSharedMember();
       allow create: if isAuthenticated() && isValidNote(request.resource.data);

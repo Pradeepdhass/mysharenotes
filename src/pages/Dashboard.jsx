@@ -17,11 +17,13 @@ import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import NoteCard from '../components/NoteCard';
 import NoteModal from '../components/NoteModal';
+import ShareFriendsPicker from '../components/ShareFriendsPicker';
 import EmptyState from '../components/EmptyState';
 import Loading from '../components/Loading';
 import { useAuth } from '../context/AuthContext';
 import { useNotes } from '../hooks/useNotes';
 import { useFolders } from '../hooks/useFolders';
+import { useUserConnections } from '../hooks/useUserConnections';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_SHARED_MEMBERS,
@@ -63,6 +65,7 @@ export default function Dashboard() {
     user?.email || '',
     user?.displayName || ''
   );
+  const { suggestedFriends, rememberFriends } = useUserConnections(user, notes, folders);
 
   const [activeFilter, setActiveFilter] = useState('Folders');
   const [searchQuery, setSearchQuery] = useState('');
@@ -385,6 +388,9 @@ export default function Dashboard() {
         });
         toast.success('Note created.');
       }
+      if (mergedSharedWith?.length > 0) {
+        void rememberFriends(mergedSharedWith);
+      }
       closeModal();
     } catch (err) {
       toast.error(err?.message || 'Unable to save note. Please try again.');
@@ -550,36 +556,6 @@ export default function Dashboard() {
     setFolderModalOpen(true);
   };
 
-  const handleAddFolderMember = () => {
-    const candidate = folderMemberInput.trim().toLowerCase();
-    const ownEmail = (user?.email || '').trim().toLowerCase();
-
-    if (!candidate) {
-      setFolderMemberError("Enter a friend's email address.");
-      return;
-    }
-    if (!EMAIL_PATTERN.test(candidate)) {
-      setFolderMemberError('Please enter a valid email address.');
-      return;
-    }
-    if (ownEmail && candidate === ownEmail) {
-      setFolderMemberError('You already own this folder.');
-      return;
-    }
-    if (folderSharedWith.includes(candidate)) {
-      setFolderMemberError('This friend is already added.');
-      return;
-    }
-    if (folderSharedWith.length >= MAX_SHARED_MEMBERS) {
-      setFolderMemberError(`You can share with up to ${MAX_SHARED_MEMBERS} friends.`);
-      return;
-    }
-
-    setFolderSharedWith((prev) => [...prev, candidate]);
-    setFolderMemberInput('');
-    setFolderMemberError('');
-  };
-
   const handleSaveFolderSubmit = async (event) => {
     event.preventDefault();
     const trimmed = folderNameInput.trim();
@@ -638,6 +614,9 @@ export default function Dashboard() {
             ? `Subfolder "${created.name}" created inside ${parentName}.`
             : `Folder "${created.name}" created.`
         );
+      }
+      if (finalMembers.length > 0) {
+        void rememberFriends(finalMembers);
       }
       setFolderModalOpen(false);
     } catch (err) {
@@ -1094,6 +1073,7 @@ export default function Dashboard() {
         defaultFolderId={activeFolder && !activeFolder.isShared ? activeFolder.id : ''}
         folders={folders}
         currentUserEmail={user?.email || ''}
+        suggestedFriends={suggestedFriends}
         focusShareSection={focusShareSection}
         onClose={closeModal}
         onSave={handleSaveNote}
@@ -1163,61 +1143,21 @@ export default function Dashboard() {
                 {folderError && <p className="field-error">{folderError}</p>}
               </div>
 
-              <div className="form-group" style={{ marginTop: 14 }}>
-                <label htmlFor="folder-member-input">Share Folder with Friends</label>
-                <div className="share-input-row">
-                  <input
-                    id="folder-member-input"
-                    type="email"
-                    className={`modal-input ${folderMemberError ? 'has-error' : ''}`}
-                    placeholder="Friend's email address"
-                    value={folderMemberInput}
-                    onChange={(e) => {
-                      setFolderMemberInput(e.target.value);
-                      if (folderMemberError) setFolderMemberError('');
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddFolderMember();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary share-add-btn"
-                    onClick={handleAddFolderMember}
-                    disabled={folderSaving}
-                  >
-                    <UserPlus size={16} />
-                    Add
-                  </button>
-                </div>
-                {folderMemberError && <p className="field-error">{folderMemberError}</p>}
-
-                {folderSharedWith.length > 0 ? (
-                  <div className="member-chips" style={{ marginTop: 10 }}>
-                    {folderSharedWith.map((email) => (
-                      <span key={email} className="member-chip">
-                        <span>{email}</span>
-                        <button
-                          type="button"
-                          className="member-remove-btn"
-                          onClick={() =>
-                            setFolderSharedWith((prev) => prev.filter((item) => item !== email))
-                          }
-                          aria-label={`Remove ${email}`}
-                        >
-                          <X size={13} />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="share-hint" style={{ marginTop: 8 }}>
-                    Friends added here can open this folder and view all notes &amp; PDFs inside.
-                  </p>
-                )}
+              <div style={{ marginTop: 14 }}>
+                <ShareFriendsPicker
+                  inputId="folder-member-input"
+                  label="Share Folder with Friends"
+                  memberInput={folderMemberInput}
+                  onMemberInputChange={setFolderMemberInput}
+                  memberError={folderMemberError}
+                  onMemberErrorChange={setFolderMemberError}
+                  selectedEmails={folderSharedWith}
+                  onChangeSelectedEmails={setFolderSharedWith}
+                  suggestedFriends={suggestedFriends}
+                  currentUserEmail={user?.email || ''}
+                  disabled={folderSaving}
+                  emptyHint="Friends added here can open this folder and view all notes & PDFs inside."
+                />
               </div>
 
               <div className="confirm-actions" style={{ marginTop: 18 }}>

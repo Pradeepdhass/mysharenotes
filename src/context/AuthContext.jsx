@@ -7,6 +7,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../firebase/config';
+import { syncUserProfile } from '../services/userService';
 
 const AuthContext = createContext(null);
 
@@ -46,6 +47,9 @@ export function AuthProvider({ children }) {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setLoading(false);
+      if (currentUser) {
+        syncUserProfile(currentUser);
+      }
     });
 
     return () => unsubscribe();
@@ -69,7 +73,8 @@ export function AuthProvider({ children }) {
       setUser(auth.currentUser);
       setProfileVersion((v) => v + 1);
     }
-    return credential.user;
+    await syncUserProfile(auth.currentUser || credential.user);
+    return auth.currentUser || credential.user;
   };
 
   const login = async (email, password) => {
