@@ -1,4 +1,4 @@
-import { UserPlus, X } from 'lucide-react';
+  import { UserPlus, X } from 'lucide-react';
 import { MAX_SHARED_MEMBERS } from '../services/noteService';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -59,7 +59,7 @@ export default function ShareFriendsPicker({
           friend.email.includes(query) ||
           (friend.displayName || '').toLowerCase().includes(query)
       )
-    : availableSuggestions;
+    : [];
 
   const quickChips = filteredMatches.slice(0, 6);
 
@@ -110,9 +110,7 @@ export default function ShareFriendsPicker({
 
       {quickChips.length > 0 && (
         <div className="quick-friends-box">
-          <span className="quick-friends-label">
-            {query ? 'Matching users:' : 'Quick add friends:'}
-          </span>
+          <span className="quick-friends-label">Matching users:</span>
           <div className="quick-friends-list">
             {quickChips.map((friend) => (
               <button
