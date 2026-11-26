@@ -1,0 +1,133 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    function isSharedMember() {
+      return isAuthenticated()
+        && request.auth.token.email != null
+        && request.auth.token.email in resource.data.sharedWith;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalHttpsUrl(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string
+            && data[field].size() <= maxLen
+            && data[field].matches('^https://.*'));
+    }
+
+    function isValidOwnerEmail(data) {
+      return !( 'ownerEmail' in data )
+        || (data.ownerEmail is string
+            && data.ownerEmail.size() <= 255
+            && (request.auth.token.email == null || data.ownerEmail == request.auth.token.email));
+    }
+
+    function isValidNote(data) {
+      return data.keys().hasAll(['uid', 'title', 'content', 'category', 'pinned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'title', 'content', 'category', 'pinned', 'createdAt', 'updatedAt',
+          'attachmentName', 'attachmentUrl', 'attachmentPath', 'attachmentId',
+          'folderId', 'folderName', 'ownerEmail', 'ownerName', 'sharedWith'
+        ])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 50000
+        && data.category in ['Personal', 'Work', 'Study', 'Ideas']
+        && data.pinned is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp
+        && isValidOptionalString(data, 'attachmentName', 255)
+        && isValidOptionalHttpsUrl(data, 'attachmentUrl', 2000)
+        && isValidOptionalString(data, 'attachmentPath', 500)
+        && isValidOptionalString(data, 'attachmentId', 128)
+        && isValidOptionalString(data, 'folderId', 128)
+        && isValidOptionalString(data, 'folderName', 60)
+        && isValidOwnerEmail(data)
+        && isValidOptionalString(data, 'ownerName', 120)
+        && (!('sharedWith' in data) || (data.sharedWith is list && data.sharedWith.size() <= 50));
+    }
+
+    function isValidAttachmentMeta(data) {
+      return data.keys().hasAll(['uid', 'name', 'mimeType', 'size', 'chunkCount', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'sharedWith', 'name', 'mimeType', 'size', 'chunkCount', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 255
+        && data.mimeType is string && data.mimeType.size() > 0 && data.mimeType.size() <= 120
+        && data.size is int && data.size >= 0 && data.size <= 3145728
+        && data.chunkCount is int && data.chunkCount > 0 && data.chunkCount <= 10
+        && data.createdAt is timestamp
+        && (!('sharedWith' in data) || (data.sharedWith is list && data.sharedWith.size() <= 50));
+    }
+
+    function isValidFolder(data) {
+      return data.keys().hasAll(['uid', 'name', 'category', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'category', 'parentId', 'ownerEmail', 'ownerName', 'sharedWith', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 60
+        && data.category == 'Study'
+        && data.createdAt is timestamp && data.updatedAt is timestamp
+        && isValidOptionalString(data, 'parentId', 128)
+        && isValidOwnerEmail(data)
+        && isValidOptionalString(data, 'ownerName', 120)
+        && (!('sharedWith' in data) || (data.sharedWith is list && data.sharedWith.size() <= 50));
+    }
+
+    match /notes/{noteId} {
+      allow read: if isOwner() || isSharedMember();
+      allow create: if isAuthenticated() && isValidNote(request.resource.data);
+      allow update: if isOwner() && request.resource.data.uid == resource.data.uid && request.resource.data.createdAt == resource.data.createdAt && isValidNote(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /noteAttachments/{attId} {
+      allow read: if isOwner() || isSharedMember();
+      allow create: if isAuthenticated() && isValidAttachmentMeta(request.resource.data);
+      allow update: if isOwner()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.mimeType == resource.data.mimeType
+        && request.resource.data.size == resource.data.size
+        && request.resource.data.chunkCount == resource.data.chunkCount
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidAttachmentMeta(request.resource.data);
+      allow delete: if isOwner();
+
+      match /chunks/{chunkId} {
+        function parentAttachment() {
+          return get(/databases/$(database)/documents/noteAttachments/$(attId)).data;
+        }
+        allow read: if isAuthenticated() && (parentAttachment().uid == request.auth.uid || (request.auth.token.email != null && request.auth.token.email in parentAttachment().sharedWith));
+        allow create: if isAuthenticated()
+          && request.resource.data.keys().hasAll(['uid', 'index', 'data'])
+          && request.resource.data.keys().hasOnly(['uid', 'index', 'data'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < 10
+          && request.resource.data.data is string && request.resource.data.data.size() <= 700000;
+        allow update: if false;
+        allow delete: if isOwner();
+      }
+    }
+
+    match /folders/{folderId} {
+      allow read: if isOwner() || isSharedMember();
+      allow create: if isAuthenticated() && isValidFolder(request.resource.data);
+      allow update: if isOwner() && request.resource.data.uid == resource.data.uid && request.resource.data.createdAt == resource.data.createdAt && isValidFolder(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
