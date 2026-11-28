@@ -1,21 +1,25 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 import { getAuth } from 'firebase/auth';
-import { getDatabase } from 'firebase/database';
-import { getFirestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
+const env = (typeof import.meta !== 'undefined' && import.meta.env) ? import.meta.env : {};
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  ...(import.meta.env.VITE_FIREBASE_DATABASE_URL
-    ? { databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL }
-    : {}),
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+  apiKey: env.VITE_FIREBASE_API_KEY,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: env.VITE_FIREBASE_APP_ID,
+  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
 const isPlaceholder = (value) =>
@@ -33,16 +37,40 @@ export const isFirebaseConfigured =
 let app = null;
 let auth = null;
 let db = null;
-let rtdb = null;
 let storage = null;
 let analytics = null;
+let dbCacheMode = 'unconfigured';
+
+function createFirestoreClient(firebaseApp) {
+  try {
+    const client = initializeFirestore(firebaseApp, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    });
+    dbCacheMode = 'persistent-multi-tab';
+    return client;
+  } catch {
+    try {
+      const client = initializeFirestore(firebaseApp, {
+        localCache: memoryLocalCache(),
+      });
+      dbCacheMode = 'memory-fallback';
+      return client;
+    } catch {
+      dbCacheMode = 'default-existing';
+      return getFirestore(firebaseApp);
+    }
+  }
+}
 
 if (isFirebaseConfigured) {
-  app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+  const isExisting = getApps().length > 0;
+  app = isExisting ? getApp() : initializeApp(firebaseConfig);
   auth = getAuth(app);
-  db = getFirestore(app);
-  if (!isPlaceholder(firebaseConfig.databaseURL)) {
-    rtdb = getDatabase(app);
+  db = isExisting ? getFirestore(app) : createFirestoreClient(app);
+  if (isExisting && dbCacheMode === 'unconfigured') {
+    dbCacheMode = 'persistent-multi-tab';
   }
   storage = getStorage(app);
   storage.maxUploadRetryTime = 2500;
@@ -59,4 +87,14 @@ if (isFirebaseConfigured) {
   }
 }
 
-export { app, auth, db, rtdb, storage, analytics };
+export function getDbConnectionInfo() {
+  return {
+    configured: isFirebaseConfigured,
+    connected: Boolean(db),
+    cacheMode: dbCacheMode,
+    online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    projectId: firebaseConfig.projectId || null,
+  };
+}
+
+export { app, auth, db, storage, analytics };

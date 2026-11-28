@@ -77,6 +77,7 @@ export default function NoteModal({
   folders = [],
   currentUserEmail = '',
   suggestedFriends = [],
+  onDirectorySearch,
   focusShareSection = false,
   onClose,
   onSave,
@@ -727,6 +728,7 @@ export default function NoteModal({
               selectedEmails={sharedWith}
               onChangeSelectedEmails={setSharedWith}
               suggestedFriends={suggestedFriends}
+              onDirectorySearch={onDirectorySearch}
               currentUserEmail={currentUserEmail}
               disabled={saving}
               emptyHint="Pick a registered friend or type an email to share this note."

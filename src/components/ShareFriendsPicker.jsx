@@ -14,6 +14,7 @@ export default function ShareFriendsPicker({
   selectedEmails = [],
   onChangeSelectedEmails,
   suggestedFriends = [],
+  onDirectorySearch,
   currentUserEmail = '',
   disabled = false,
   emptyHint = 'Add friends by name or email so they can view this in Shared with Me.',
@@ -77,6 +78,7 @@ export default function ShareFriendsPicker({
           value={memberInput}
           onChange={(e) => {
             onMemberInputChange(e.target.value);
+            onDirectorySearch?.(e.target.value);
             if (memberError) onMemberErrorChange('');
           }}
           onKeyDown={(e) => {

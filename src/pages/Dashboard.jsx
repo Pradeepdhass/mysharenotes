@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -24,6 +24,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNotes } from '../hooks/useNotes';
 import { useFolders } from '../hooks/useFolders';
 import { useUserConnections } from '../hooks/useUserConnections';
+import { runWithConcurrency } from '../services/concurrency';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_SHARED_MEMBERS,
@@ -65,10 +66,11 @@ export default function Dashboard() {
     user?.email || '',
     user?.displayName || ''
   );
-  const { suggestedFriends, rememberFriends } = useUserConnections(user, notes, folders);
+  const { suggestedFriends, searchDirectory, rememberFriends } = useUserConnections(user, notes, folders);
 
   const [activeFilter, setActiveFilter] = useState('Folders');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window !== 'undefined' && window.innerWidth <= 1024) return false;
     return localStorage.getItem(SIDEBAR_STORAGE_KEY) !== 'false';
@@ -212,10 +214,18 @@ export default function Dashboard() {
     );
   }, [folders, activeFolderId, activeFolder?.isShared]);
 
-  const { counts, folderCounts } = useMemo(() => {
+  const { counts, folderCounts, childCountByFolderId } = useMemo(() => {
     const perFolder = {};
+    const childCounts = {};
     let pinnedCount = 0;
     let standaloneSharedNotesCount = 0;
+
+    for (const folder of folders) {
+      if (folder.parentId) {
+        const key = `${folder.parentId}:${Boolean(folder.isShared)}`;
+        childCounts[key] = (childCounts[key] || 0) + 1;
+      }
+    }
 
     for (const note of notes) {
       if (note.pinned && !note.isShared) pinnedCount += 1;
@@ -235,11 +245,12 @@ export default function Dashboard() {
         shared: sharedRootFolders.length + standaloneSharedNotesCount,
       },
       folderCounts: perFolder,
+      childCountByFolderId: childCounts,
     };
-  }, [notes, rootFolders.length, sharedRootFolders.length, sharedFoldersById]);
+  }, [notes, folders, rootFolders.length, sharedRootFolders.length, sharedFoldersById]);
 
   const filteredAndSortedNotes = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase();
+    const normalizedQuery = deferredSearchQuery.trim().toLowerCase();
 
     const filtered = notes.filter((note) => {
       if (activeFilter === 'Pinned Notes' && (!note.pinned || note.isShared)) return false;
@@ -271,44 +282,44 @@ export default function Dashboard() {
 
       return getMillis(b.updatedAt || b.createdAt) - getMillis(a.updatedAt || a.createdAt);
     });
-  }, [notes, activeFilter, activeFolderId, activeFolder?.isShared, sharedFoldersById, searchQuery]);
+  }, [notes, activeFilter, activeFolderId, activeFolder?.isShared, sharedFoldersById, deferredSearchQuery]);
 
-  const openCreateModal = () => {
+  const openCreateModal = useCallback(() => {
     setEditingNote(null);
     setModalMode('create');
     setFocusShareSection(false);
     setModalOpen(true);
-  };
+  }, []);
 
-  const openViewModal = (note) => {
+  const openViewModal = useCallback((note) => {
     setEditingNote(note);
     setModalMode('view');
     setFocusShareSection(false);
     setModalOpen(true);
-  };
+  }, []);
 
-  const openEditModal = (note) => {
+  const openEditModal = useCallback((note) => {
     setEditingNote(note);
     setModalMode('edit');
     setFocusShareSection(false);
     setModalOpen(true);
-  };
+  }, []);
 
-  const openShareModal = (note) => {
+  const openShareModal = useCallback((note) => {
     setEditingNote(note);
     setModalMode('edit');
     setFocusShareSection(true);
     setModalOpen(true);
-  };
+  }, []);
 
-  const closeModal = () => {
+  const closeModal = useCallback(() => {
     setModalOpen(false);
     setModalMode('create');
     setEditingNote(null);
     setFocusShareSection(false);
-  };
+  }, []);
 
-  const handleCopySharedNote = async (sharedNote) => {
+  const handleCopySharedNote = useCallback(async (sharedNote) => {
     try {
       await addNote({
         title: `${sharedNote.title} (Copy)`,
@@ -320,7 +331,7 @@ export default function Dashboard() {
     } catch {
       toast.error('Could not copy this note.');
     }
-  };
+  }, [addNote]);
 
   const handleSaveNote = async (formData) => {
     try {
@@ -348,17 +359,19 @@ export default function Dashboard() {
 
         let createdCount = 0;
         let lastErr = null;
-        for (const file of uniqueFiles) {
-          try {
-            await addNote({
-              ...formData,
-              sharedWith: mergedSharedWith,
-              title: deriveTitleFromFilename(file.name),
-              attachmentFile: file,
-            });
+        const results = await runWithConcurrency(uniqueFiles, 3, async (file) => {
+          await addNote({
+            ...formData,
+            sharedWith: mergedSharedWith,
+            title: deriveTitleFromFilename(file.name),
+            attachmentFile: file,
+          });
+        });
+        for (const res of results) {
+          if (res.status === 'fulfilled') {
             createdCount += 1;
-          } catch (err) {
-            lastErr = err;
+          } else {
+            lastErr = res.reason;
           }
         }
         if (createdCount === 0 && lastErr) {
@@ -440,9 +453,9 @@ export default function Dashboard() {
 
     const inheritedMembers = normalizeSharedEmails(activeFolder.sharedWith);
     let successCount = 0;
+    let completedCount = 0;
     let lastError = '';
-    for (let i = 0; i < uniqueFiles.length; i += 1) {
-      const file = uniqueFiles[i];
+    await runWithConcurrency(uniqueFiles, 3, async (file) => {
       try {
         await addNote({
           title: deriveTitleFromFilename(file.name),
@@ -457,9 +470,11 @@ export default function Dashboard() {
         successCount += 1;
       } catch (err) {
         lastError = err?.message || 'Upload failed';
+      } finally {
+        completedCount += 1;
+        setBulkProgress({ done: completedCount, total: uniqueFiles.length });
       }
-      setBulkProgress({ done: i + 1, total: uniqueFiles.length });
-    }
+    });
 
     setBulkUploading(false);
     setBulkProgress({ done: 0, total: 0 });
@@ -488,21 +503,23 @@ export default function Dashboard() {
     setCleaningDuplicates(true);
     let removedCount = 0;
     try {
-      for (const dup of duplicateNotesInActiveFolder) {
+      const results = await runWithConcurrency(duplicateNotesInActiveFolder, 4, async (dup) => {
         await removeNote(dup.id, dup.attachmentPath, dup.attachmentId);
-        removedCount += 1;
+      });
+      removedCount = results.filter((r) => r.status === 'fulfilled').length;
+      if (removedCount < duplicateNotesInActiveFolder.length) {
+        toast.error('Failed to remove some duplicate notes.');
+      } else {
+        toast.success(
+          `Removed ${removedCount} duplicate ${removedCount === 1 ? 'note' : 'notes'}.`
+        );
       }
-      toast.success(
-        `Removed ${removedCount} duplicate ${removedCount === 1 ? 'note' : 'notes'}.`
-      );
-    } catch {
-      toast.error('Failed to remove some duplicate notes.');
     } finally {
       setCleaningDuplicates(false);
     }
   };
 
-  const handleTogglePin = async (note) => {
+  const handleTogglePin = useCallback(async (note) => {
     try {
       await togglePin(note.id, note.pinned);
       setEditingNote((prev) =>
@@ -512,7 +529,7 @@ export default function Dashboard() {
     } catch {
       toast.error('Failed to update pin status.');
     }
-  };
+  }, [togglePin]);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -664,9 +681,7 @@ export default function Dashboard() {
 
   const renderFolderCard = (folder) => {
     const directNotes = folderCounts[folder.id] ?? 0;
-    const childCount = folders.filter(
-      (f) => f.parentId === folder.id && Boolean(f.isShared) === Boolean(folder.isShared)
-    ).length;
+    const childCount = childCountByFolderId[`${folder.id}:${Boolean(folder.isShared)}`] ?? 0;
     const sharedCount = Array.isArray(folder.sharedWith) ? folder.sharedWith.length : 0;
     const ownerLabel = folder.ownerName || folder.ownerEmail || 'Friend';
 
@@ -1074,6 +1089,7 @@ export default function Dashboard() {
         folders={folders}
         currentUserEmail={user?.email || ''}
         suggestedFriends={suggestedFriends}
+        onDirectorySearch={searchDirectory}
         focusShareSection={focusShareSection}
         onClose={closeModal}
         onSave={handleSaveNote}
@@ -1154,6 +1170,7 @@ export default function Dashboard() {
                   selectedEmails={folderSharedWith}
                   onChangeSelectedEmails={setFolderSharedWith}
                   suggestedFriends={suggestedFriends}
+                  onDirectorySearch={searchDirectory}
                   currentUserEmail={user?.email || ''}
                   disabled={folderSaving}
                   emptyHint="Friends added here can open this folder and view all notes & PDFs inside."

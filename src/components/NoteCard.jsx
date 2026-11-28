@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Clock, CopyPlus, Edit3, Folder, Loader2, Paperclip, Pin, Trash2, UserPlus, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { openNoteAttachment } from '../services/noteService';
@@ -32,7 +32,7 @@ function formatTimestamp(timestamp) {
   });
 }
 
-export default function NoteCard({ note, onView, onEdit, onShare, onCopy, onDelete, onTogglePin }) {
+function NoteCard({ note, onView, onEdit, onShare, onCopy, onDelete, onTogglePin }) {
   const [openingFile, setOpeningFile] = useState(false);
   const sharedCount = Array.isArray(note.sharedWith) ? note.sharedWith.length : 0;
   const ownerLabel = note.ownerName || note.ownerEmail || 'Friend';
@@ -201,3 +201,5 @@ export default function NoteCard({ note, onView, onEdit, onShare, onCopy, onDele
     </article>
   );
 }
+
+export default memo(NoteCard);

@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   saveFriendsToProfile,
+  searchUserDirectory,
   subscribeToUserConnections,
 } from '../services/userService';
 
 export function useUserConnections(user, notes = [], folders = []) {
   const [savedFriends, setSavedFriends] = useState([]);
   const [directoryUsers, setDirectoryUsers] = useState([]);
+  const [searchResults, setSearchResults] = useState([]);
+  const searchTimerRef = useRef(null);
+  const lastQueryRef = useRef('');
 
   useEffect(() => {
     if (!user?.uid) {
       setSavedFriends([]);
       setDirectoryUsers([]);
+      setSearchResults([]);
       return undefined;
     }
 
@@ -25,15 +30,45 @@ export function useUserConnections(user, notes = [], folders = []) {
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      unsubscribe();
+    };
   }, [user?.uid]);
+
+  const searchDirectory = useCallback(
+    (rawQuery) => {
+      const cleaned = String(rawQuery || '').trim().toLowerCase();
+      lastQueryRef.current = cleaned;
+
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+
+      if (!cleaned || cleaned.length < 2 || !user?.uid) {
+        setSearchResults([]);
+        return;
+      }
+
+      searchTimerRef.current = setTimeout(() => {
+        searchUserDirectory(cleaned, user.uid)
+          .then((matches) => {
+            if (lastQueryRef.current === cleaned) {
+              setSearchResults(matches);
+            }
+          })
+          .catch(() => {});
+      }, 220);
+    },
+    [user?.uid]
+  );
 
   const suggestedFriends = useMemo(() => {
     const ownEmail = (user?.email || '').trim().toLowerCase();
     const byEmail = new Map();
 
-    // 1. Registered NoteNest users from userDirectory
-    for (const entry of directoryUsers) {
+    // 1. Registered NoteNest users from bounded directory fetch + prefix search results
+    for (const entry of [...directoryUsers, ...searchResults]) {
       const email = (entry.email || '').trim().toLowerCase();
       if (!email || email === ownEmail) continue;
       byEmail.set(email, {
@@ -80,7 +115,7 @@ export function useUserConnections(user, notes = [], folders = []) {
         sensitivity: 'base',
       });
     });
-  }, [user?.email, directoryUsers, savedFriends, notes, folders]);
+  }, [user?.email, directoryUsers, searchResults, savedFriends, notes, folders]);
 
   const rememberFriends = useCallback(
     async (emails = []) => {
@@ -94,6 +129,7 @@ export function useUserConnections(user, notes = [], folders = []) {
     savedFriends,
     directoryUsers,
     suggestedFriends,
+    searchDirectory,
     rememberFriends,
   };
 }
