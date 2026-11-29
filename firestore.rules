@@ -31,7 +31,9 @@ service cloud.firestore {
       return !( 'ownerEmail' in data )
         || (data.ownerEmail is string
             && data.ownerEmail.size() <= 255
-            && (request.auth.token.email == null || data.ownerEmail == request.auth.token.email));
+            && (request.auth.token.email == null
+                || data.ownerEmail == request.auth.token.email
+                || data.ownerEmail == request.auth.token.email.lower()));
     }
 
     function isValidNote(data) {
@@ -88,7 +90,9 @@ service cloud.firestore {
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'friends', 'updatedAt'])
         && data.uid is string && data.uid == request.auth.uid && data.uid == userId
         && data.email is string && data.email.size() > 0 && data.email.size() <= 255
-        && (request.auth.token.email == null || data.email == request.auth.token.email)
+        && (request.auth.token.email == null
+            || data.email == request.auth.token.email
+            || data.email == request.auth.token.email.lower())
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120
         && data.updatedAt is timestamp
         && (!('friends' in data) || (data.friends is list && data.friends.size() <= 100));
@@ -99,7 +103,9 @@ service cloud.firestore {
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'updatedAt'])
         && data.uid is string && data.uid == request.auth.uid && data.uid == userId
         && data.email is string && data.email.size() > 0 && data.email.size() <= 255
-        && (request.auth.token.email == null || data.email == request.auth.token.email)
+        && (request.auth.token.email == null
+            || data.email == request.auth.token.email
+            || data.email == request.auth.token.email.lower())
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120
         && data.updatedAt is timestamp;
     }
@@ -128,7 +134,21 @@ service cloud.firestore {
     }
 
     match /noteAttachments/{attId} {
-      allow read: if isOwner() || isSharedMember();
+      allow get: if isAuthenticated()
+        && (
+          resource == null
+          || resource.data.uid == request.auth.uid
+          || (
+            request.auth.token.email != null
+            && ('sharedWith' in resource.data)
+            && resource.data.sharedWith is list
+            && (
+              request.auth.token.email in resource.data.sharedWith
+              || request.auth.token.email.lower() in resource.data.sharedWith
+            )
+          )
+        );
+      allow list: if isOwner() || isSharedMember();
       allow create: if isAuthenticated() && isValidAttachmentMeta(request.resource.data);
       allow update: if isOwner()
         && request.resource.data.uid == resource.data.uid
@@ -141,10 +161,29 @@ service cloud.firestore {
       allow delete: if isOwner();
 
       match /chunks/{chunkId} {
-        function parentAttachment() {
+        function parentExists() {
+          return exists(/databases/$(database)/documents/noteAttachments/$(attId));
+        }
+        function parentData() {
           return get(/databases/$(database)/documents/noteAttachments/$(attId)).data;
         }
-        allow read: if isAuthenticated() && (parentAttachment().uid == request.auth.uid || (request.auth.token.email != null && request.auth.token.email in parentAttachment().sharedWith));
+        allow read: if isOwner()
+          || (
+            isAuthenticated()
+            && parentExists()
+            && (
+              parentData().uid == request.auth.uid
+              || (
+                request.auth.token.email != null
+                && ('sharedWith' in parentData())
+                && parentData().sharedWith is list
+                && (
+                  request.auth.token.email in parentData().sharedWith
+                  || request.auth.token.email.lower() in parentData().sharedWith
+                )
+              )
+            )
+          );
         allow create: if isAuthenticated()
           && request.resource.data.keys().hasAll(['uid', 'index', 'data'])
           && request.resource.data.keys().hasOnly(['uid', 'index', 'data'])

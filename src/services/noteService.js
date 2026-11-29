@@ -345,47 +345,56 @@ export async function loadNoteAttachment(note) {
   return trackOperation(
     'attachment.load',
     async () => {
-      const metaSnap = await getDoc(doc(db, ATTACHMENTS_COLLECTION, note.attachmentId));
-      if (!metaSnap.exists()) {
-        throw new Error('Attachment was not found.');
+      try {
+        const metaSnap = await getDoc(doc(db, ATTACHMENTS_COLLECTION, note.attachmentId));
+        if (!metaSnap.exists()) {
+          throw new Error('Attachment was not found.');
+        }
+
+        const meta = metaSnap.data();
+        const chunksCollection = collection(db, ATTACHMENTS_COLLECTION, note.attachmentId, 'chunks');
+        const chunksQuery = !note.isShared && meta?.uid
+          ? query(chunksCollection, where('uid', '==', meta.uid))
+          : chunksCollection;
+        const chunksSnap = await getDocs(chunksQuery);
+
+        const ordered = chunksSnap.docs
+          .map((d) => ({ index: Number(d.id), ...d.data() }))
+          .sort((a, b) => a.index - b.index);
+
+        const base64 = ordered.map((c) => c.data || '').join('');
+        const rawMime = meta.mimeType || 'application/octet-stream';
+        const fileName = meta.name || note.attachmentName || 'attachment';
+        const previewKind = isSafeInlinePreview(rawMime, fileName);
+
+        // Force active HTML/SVG payloads to safe octet-stream so they download instead of executing scripts.
+        const safeBlobType =
+          previewKind === 'pdf'
+            ? 'application/pdf'
+            : previewKind === 'image'
+              ? rawMime
+              : 'application/octet-stream';
+
+        const blob = base64ToBlob(base64, safeBlobType);
+        const objectUrl = URL.createObjectURL(blob);
+        const untrackBlob = trackBlobUrl(objectUrl);
+
+        return {
+          url: objectUrl,
+          name: fileName,
+          mimeType: safeBlobType,
+          previewKind,
+          revoke: () => {
+            untrackBlob();
+            URL.revokeObjectURL(objectUrl);
+          },
+        };
+      } catch (error) {
+        if (error?.message === 'Attachment was not found.') {
+          throw error;
+        }
+        throw new Error(formatFirebaseSaveError(error, 'load attachment'));
       }
-
-      const meta = metaSnap.data();
-      const chunksSnap = await getDocs(
-        collection(db, ATTACHMENTS_COLLECTION, note.attachmentId, 'chunks')
-      );
-
-      const ordered = chunksSnap.docs
-        .map((d) => ({ index: Number(d.id), ...d.data() }))
-        .sort((a, b) => a.index - b.index);
-
-      const base64 = ordered.map((c) => c.data || '').join('');
-      const rawMime = meta.mimeType || 'application/octet-stream';
-      const fileName = meta.name || note.attachmentName || 'attachment';
-      const previewKind = isSafeInlinePreview(rawMime, fileName);
-
-      // Force active HTML/SVG payloads to safe octet-stream so they download instead of executing scripts.
-      const safeBlobType =
-        previewKind === 'pdf'
-          ? 'application/pdf'
-          : previewKind === 'image'
-            ? rawMime
-            : 'application/octet-stream';
-
-      const blob = base64ToBlob(base64, safeBlobType);
-      const objectUrl = URL.createObjectURL(blob);
-      const untrackBlob = trackBlobUrl(objectUrl);
-
-      return {
-        url: objectUrl,
-        name: fileName,
-        mimeType: safeBlobType,
-        previewKind,
-        revoke: () => {
-          untrackBlob();
-          URL.revokeObjectURL(objectUrl);
-        },
-      };
     },
     { category: 'db', slowThresholdMs: 1200 }
   );

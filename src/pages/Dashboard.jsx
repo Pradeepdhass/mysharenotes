@@ -337,12 +337,20 @@ export default function Dashboard() {
     try {
       const targetFolder = formData.folderId ? ownFoldersById.get(formData.folderId) : null;
       const inheritedMembers = targetFolder?.sharedWith || [];
-      const mergedSharedWith = editingNote
-        ? formData.sharedWith
-        : normalizeSharedEmails([...(formData.sharedWith || []), ...inheritedMembers]);
+      const movedIntoFolder =
+        Boolean(editingNote) &&
+        Boolean(formData.folderId) &&
+        formData.folderId !== (editingNote?.folderId || '');
+      const mergedSharedWith =
+        editingNote && !movedIntoFolder
+          ? formData.sharedWith
+          : normalizeSharedEmails([...(formData.sharedWith || []), ...inheritedMembers]);
 
       if (editingNote) {
-        await editNote(editingNote.id, formData);
+        await editNote(editingNote.id, {
+          ...formData,
+          sharedWith: mergedSharedWith,
+        });
         toast.success('Note updated.');
       } else if (Array.isArray(formData.attachmentFiles) && formData.attachmentFiles.length > 1) {
         const { uniqueFiles, skippedDuplicates } = deduplicateUploadFiles(
