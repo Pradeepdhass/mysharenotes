@@ -37,46 +37,42 @@ NoteNest is a modern, responsive SaaS notes management platform built with React
 
 ```text
 notenest/
-├── public/
-│   └── favicon.svg
-├── src/
-│   ├── assets/
-│   ├── components/
-│   │   ├── EmptyState.jsx
-│   │   ├── Header.jsx
-│   │   ├── Loading.jsx
-│   │   ├── NoteCard.jsx
-│   │   ├── NoteModal.jsx
-│   │   ├── ProtectedRoute.jsx
-│   │   ├── Sidebar.jsx
-│   │   └── StatsCard.jsx
-│   ├── context/
-│   │   └── AuthContext.jsx
-│   ├── firebase/
-│   │   └── config.js
-│   ├── hooks/
-│   │   └── useNotes.js
-│   ├── pages/
-│   │   ├── Dashboard.jsx
-│   │   ├── Login.jsx
-│   │   └── Register.jsx
-│   ├── services/
-│   │   └── noteService.js
-│   ├── styles/
-│   │   ├── auth.css
-│   │   ├── components.css
-│   │   ├── dashboard.css
-│   │   └── global.css
-│   ├── App.jsx
-│   └── main.jsx
+├── apps/
+│   ├── web/                    # React + Vite web application
+│   │   ├── public/
+│   │   ├── src/
+│   │   ├── index.html
+│   │   ├── netlify.toml
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   ├── vercel.json
+│   │   └── vite.config.js
+│   └── mobile/                 # Capacitor Android application
+│       ├── android/
+│       ├── capacitor.config.json
+│       └── package.json
+├── firebase/                   # Firestore & Storage rules + indexes
+│   ├── firestore.indexes.json
+│   ├── firestore.rules
+│   └── storage.rules
+├── functions/                  # Firebase Cloud Functions
+│   ├── index.js
+│   └── package.json
+├── output/                     # APK / release build outputs
+├── packages/
+│   └── shared/                 # Shared Firebase, hooks, services & Capacitor connector
+│       ├── src/
+│       ├── package.json
+│       └── tsconfig.json
+├── scripts/
+│   └── system-check.mjs
 ├── .env.example
+├── .firebaserc
 ├── .gitignore
-├── firestore.rules
-├── storage.rules
-├── index.html
+├── firebase.json
 ├── package.json
-├── vercel.json
-└── README.md
+├── README.md
+└── tsconfig.base.json
 ```
 
 ---
@@ -116,7 +112,7 @@ VITE_FIREBASE_MEASUREMENT_ID=your_measurement_id
 
 ### 3. Deploy Firestore & Storage Security Rules
 
-Copy the rules from `firestore.rules` into **Firebase Console → Firestore Database → Rules**, and copy `storage.rules` into **Firebase Console → Storage → Rules** (or deploy with Firebase CLI):
+Copy the rules from `firebase/firestore.rules` into **Firebase Console → Firestore Database → Rules**, and copy `firebase/storage.rules` into **Firebase Console → Storage → Rules** (or deploy with Firebase CLI):
 
 ```bash
 firebase deploy --only firestore:rules,storage
@@ -133,11 +129,13 @@ The rules ensure:
 npm run dev
 ```
 
-Build and preview production bundle:
+Build and preview production bundle, or sync/build the Capacitor Android APK:
 
 ```bash
 npm run build
 npm run preview
+npm run cap:sync
+npm run cap:apk
 ```
 
 ---

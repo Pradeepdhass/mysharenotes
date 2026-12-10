@@ -5,6 +5,7 @@ node_modules
 
 # Production build
 dist
+apps/web/dist
 dist-ssr
 *.local
 
@@ -19,6 +20,7 @@ dist-ssr
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
+firebase-debug.log*
 
 # Editor & OS files
 .vscode/*
@@ -26,3 +28,14 @@ pnpm-debug.log*
 .idea
 .DS_Store
 Thumbs.db
+
+# Android / Capacitor build artifacts
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/local.properties
+apps/mobile/android/capacitor-cordova-android-plugins/src/main/libs/*.jar
+
+# Output artifacts
+output/*.apk
+output/*.aab

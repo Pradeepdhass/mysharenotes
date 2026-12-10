@@ -3,13 +3,28 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "check:all": "node scripts/system-check.mjs"
+    "dev": "npm run dev --workspace=@notenest/web",
+    "build": "npm run build --workspace=@notenest/web",
+    "preview": "npm run preview --workspace=@notenest/web",
+    "check:all": "node scripts/system-check.mjs",
+    "cap:sync": "npm run build && npm run cap:sync --workspace=@notenest/mobile",
+    "cap:open": "npm run cap:open --workspace=@notenest/mobile",
+    "cap:doctor": "npm run cap:doctor --workspace=@notenest/mobile",
+    "cap:apk": "npm run cap:sync && npm run apk:debug --workspace=@notenest/mobile"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/status-bar": "^8.0.4",
     "firebase": "^11.4.0",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
@@ -18,6 +33,7 @@
     "react-router-dom": "^7.2.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
     "@vitejs/plugin-react": "^4.3.4",
     "vite": "^6.2.0"
   }

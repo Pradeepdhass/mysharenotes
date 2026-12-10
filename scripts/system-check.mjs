@@ -5,13 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 
-import { chunkArray, runWithConcurrency } from '../src/services/concurrency.js';
+import { chunkArray, runWithConcurrency } from '../packages/shared/src/services/concurrency.js';
 import {
   deduplicateUploadFiles,
   deriveTitleFromFilename,
   findDuplicateNotesInFolder,
   normalizeSharedEmails,
-} from '../src/services/noteService.js';
+} from '../packages/shared/src/services/noteService.js';
 import {
   getDiagnosticsReport,
   logEvent,
@@ -21,7 +21,7 @@ import {
   sanitizeMeta,
   trackBlobUrl,
   trackOperation,
-} from '../src/services/telemetry.js';
+} from '../packages/shared/src/services/telemetry.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -51,9 +51,9 @@ function walkFiles(dir, acc = []) {
 // 1. DB CONNECTION, INDEXES & CONFIG AUDIT
 function checkDatabaseAndConfig() {
   const envPath = path.join(ROOT, '.env');
-  const indexesPath = path.join(ROOT, 'firestore.indexes.json');
-  const rulesPath = path.join(ROOT, 'firestore.rules');
-  const configPath = path.join(ROOT, 'src/firebase/config.js');
+  const indexesPath = path.join(ROOT, 'firebase/firestore.indexes.json');
+  const rulesPath = path.join(ROOT, 'firebase/firestore.rules');
+  const configPath = path.join(ROOT, 'packages/shared/src/firebase/config.js');
 
   const envVars = {};
   if (fs.existsSync(envPath)) {
@@ -112,7 +112,7 @@ function checkDatabaseAndConfig() {
 
 // 2. STATIC HTTP LOAD TEST AGAINST BUILT DIST/
 async function runHttpLoadTest({ concurrency = 40, totalRequests = 400 } = {}) {
-  const distDir = path.join(ROOT, 'dist');
+  const distDir = path.join(ROOT, 'apps/web/dist');
   if (!fs.existsSync(path.join(distDir, 'index.html'))) {
     throw new Error('dist/index.html missing. Run "npm run build" before system-check.');
   }
@@ -353,7 +353,10 @@ async function runServiceStressAndResourceCheck() {
 
 // 4. LOG & SOURCE HYGIENE CHECK
 function checkSourceLogsAndSecrets() {
-  const srcFiles = walkFiles(path.join(ROOT, 'src')).filter((f) => /\.(js|jsx)$/.test(f));
+  const srcFiles = [
+    ...walkFiles(path.join(ROOT, 'apps/web/src')),
+    ...walkFiles(path.join(ROOT, 'packages/shared/src')),
+  ].filter((f) => /\.(js|jsx)$/.test(f));
   const consoleLeaks = [];
   const dangerousCalls = [];
 

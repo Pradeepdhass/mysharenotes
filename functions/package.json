@@ -1,0 +1,14 @@
+{
+  "name": "@notenest/functions",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Firebase Cloud Functions for NoteNest",
+  "main": "index.js",
+  "type": "module",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "lint": "node --check index.js"
+  }
+}

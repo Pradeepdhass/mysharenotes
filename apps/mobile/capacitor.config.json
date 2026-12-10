@@ -1,0 +1,19 @@
+{
+  "appId": "com.notenest.app",
+  "appName": "NoteNest",
+  "webDir": "../web/dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#f5f6f8"
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@notenest/shared",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./firebase/config": "./src/firebase/config.js",
+    "./hooks/*": "./src/hooks/*.js",
+    "./services/*": "./src/services/*.js"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/status-bar": "^8.0.4",
+    "firebase": "^11.4.0",
+    "react": "^19.0.0"
+  }
+}
