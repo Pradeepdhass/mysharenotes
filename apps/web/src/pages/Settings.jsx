@@ -1,22 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
-  Download,
   KeyRound,
   Loader2,
-  LogOut,
   Mail,
   Moon,
   ShieldCheck,
   Sun,
-  Trash2,
   User,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { usePwaInstall } from '@notenest/shared/hooks/usePwaInstall';
-import { clearAttachmentPreviewCache } from '@notenest/shared/services/noteService';
 import { syncNativeStatusBar } from '@notenest/shared/services/capacitorConnector';
 import { getAuthErrorMessage, useAuth } from '../context/AuthContext';
 
@@ -25,13 +20,10 @@ const THEME_STORAGE_KEY = 'notenest-theme';
 export default function Settings() {
   const {
     user,
-    logout,
     updateDisplayName,
     resetPassword,
     resendVerificationEmail,
   } = useAuth();
-  const { canInstall, promptInstall } = usePwaInstall();
-  const navigate = useNavigate();
 
   const currentName = user?.displayName || user?.email?.split('@')[0] || '';
   const initials = (currentName || 'U')
@@ -53,7 +45,6 @@ export default function Settings() {
   const [sendingReset, setSendingReset] = useState(false);
   const [resetCooldown, setResetCooldown] = useState(0);
   const [sendingVerify, setSendingVerify] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
 
   const [theme, setTheme] = useState(() => {
     try {
@@ -129,34 +120,6 @@ export default function Settings() {
       toast.error(getAuthErrorMessage(error));
     } finally {
       setSendingVerify(false);
-    }
-  };
-
-  const handleClearCache = () => {
-    clearAttachmentPreviewCache();
-    toast.success('Local attachment preview cache cleared.');
-  };
-
-  const handleInstall = async () => {
-    try {
-      const result = await promptInstall();
-      if (result?.outcome === 'accepted') {
-        toast.success('NoteNest is being installed on your device!');
-      }
-    } catch {
-      toast.error('Unable to open install prompt right now.');
-    }
-  };
-
-  const handleLogout = async () => {
-    setSigningOut(true);
-    try {
-      await logout();
-      toast.success('Signed out safely.');
-      navigate('/login', { replace: true });
-    } catch (error) {
-      toast.error(getAuthErrorMessage(error));
-      setSigningOut(false);
     }
   };
 
@@ -360,78 +323,6 @@ export default function Settings() {
                 )}
               </button>
             )}
-          </div>
-        </section>
-
-        {/* App & Storage Section */}
-        <section className="settings-card" aria-labelledby="settings-app-heading">
-          <div className="settings-card-header">
-            <div className="settings-section-icon" aria-hidden="true">
-              <Trash2 size={18} />
-            </div>
-            <div>
-              <h2 id="settings-app-heading">App &amp; Storage</h2>
-              <p>Manage app installation and temporary cached previews on this device.</p>
-            </div>
-          </div>
-
-          {canInstall && (
-            <div className="settings-inline-row settings-row-bordered">
-              <div>
-                <p className="settings-row-title">Install NoteNest</p>
-                <p className="settings-row-desc">
-                  Add NoteNest to your home screen or desktop for faster access.
-                </p>
-              </div>
-              <button type="button" className="btn btn-secondary" onClick={handleInstall}>
-                <Download size={15} />
-                Install App
-              </button>
-            </div>
-          )}
-
-          <div className="settings-inline-row">
-            <div>
-              <p className="settings-row-title">Preview Cache</p>
-              <p className="settings-row-desc">
-                Free up memory by clearing cached attachment previews on this browser.
-              </p>
-            </div>
-            <button type="button" className="btn btn-secondary" onClick={handleClearCache}>
-              Clear Cache
-            </button>
-          </div>
-        </section>
-
-        {/* Sign Out Section */}
-        <section className="settings-card settings-card-danger" aria-labelledby="settings-session-heading">
-          <div className="settings-inline-row">
-            <div>
-              <h2 id="settings-session-heading" className="settings-row-title">
-                Sign out of NoteNest
-              </h2>
-              <p className="settings-row-desc">
-                Clears your active session and cached previews on this device.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={handleLogout}
-              disabled={signingOut}
-            >
-              {signingOut ? (
-                <>
-                  <Loader2 size={16} className="spin" />
-                  Signing out...
-                </>
-              ) : (
-                <>
-                  <LogOut size={16} />
-                  Sign Out
-                </>
-              )}
-            </button>
           </div>
         </section>
       </main>

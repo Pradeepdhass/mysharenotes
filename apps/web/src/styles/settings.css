@@ -92,10 +92,6 @@
   gap: 18px;
 }
 
-.settings-card-danger {
-  border-color: rgba(220, 38, 38, 0.25);
-}
-
 .settings-card-header {
   display: flex;
   align-items: flex-start;
@@ -249,11 +245,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-}
-
-.settings-row-bordered {
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
 }
 
 .settings-row-title {
