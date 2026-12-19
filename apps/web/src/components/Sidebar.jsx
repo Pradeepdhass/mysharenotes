@@ -5,7 +5,6 @@ import {
   Folder,
   FolderKanban,
   Image as ImageIcon,
-  LogOut,
   NotebookPen,
   Pin,
   Plus,
@@ -32,7 +31,6 @@ export default function Sidebar({
   onCreateFolder,
   onDeleteFolder,
   user,
-  onLogout,
   isOpen,
   onToggle,
   onClose,
@@ -241,16 +239,6 @@ export default function Sidebar({
                 </p>
               </div>
             </div>
-
-            <button
-              type="button"
-              className="icon-btn sidebar-logout-icon"
-              onClick={onLogout}
-              aria-label="Logout"
-              title="Logout"
-            >
-              <LogOut size={17} />
-            </button>
           </div>
         </div>
       </aside>

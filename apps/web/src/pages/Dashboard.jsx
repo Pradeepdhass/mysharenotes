@@ -962,7 +962,6 @@ export default function Dashboard() {
         onCreateFolder={openNewFolderModal}
         onDeleteFolder={requestDeleteFolder}
         user={user}
-        onLogout={handleLogout}
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen((prev) => !prev)}
         onClose={() => setSidebarOpen(false)}
@@ -975,6 +974,7 @@ export default function Dashboard() {
           theme={theme}
           onToggleTheme={toggleTheme}
           user={user}
+          onLogout={handleLogout}
           onOpenSidebar={() => setSidebarOpen(true)}
           canInstallApp={canInstallApp}
           onInstallApp={handleInstallApp}
