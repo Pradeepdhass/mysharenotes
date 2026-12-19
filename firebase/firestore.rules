@@ -66,8 +66,8 @@ service cloud.firestore {
         && data.uid is string && data.uid == request.auth.uid
         && data.name is string && data.name.size() > 0 && data.name.size() <= 255
         && data.mimeType is string && data.mimeType.size() > 0 && data.mimeType.size() <= 120
-        && data.size is int && data.size >= 0 && data.size <= 3145728
-        && data.chunkCount is int && data.chunkCount > 0 && data.chunkCount <= 10
+        && data.size is int && data.size >= 0 && data.size <= 104857600
+        && data.chunkCount is int && data.chunkCount > 0 && data.chunkCount <= 200
         && data.createdAt is timestamp
         && (!('sharedWith' in data) || (data.sharedWith is list && data.sharedWith.size() <= 50));
     }
@@ -188,8 +188,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasAll(['uid', 'index', 'data'])
           && request.resource.data.keys().hasOnly(['uid', 'index', 'data'])
           && request.resource.data.uid == request.auth.uid
-          && request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < 10
-          && request.resource.data.data is string && request.resource.data.data.size() <= 700000;
+          && request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < 200
+          && request.resource.data.data is string && request.resource.data.data.size() <= 900000;
         allow update: if false;
         allow delete: if isOwner();
       }

@@ -18,12 +18,10 @@ import {
 } from 'firebase/firestore';
 import {
   deleteObject,
-  getDownloadURL,
   ref,
-  uploadBytes,
 } from 'firebase/storage';
 import { db, isFirebaseConfigured, storage } from '../firebase/config.js';
-import { chunkArray } from './concurrency.js';
+import { chunkArray, runWithConcurrency } from './concurrency.js';
 import { logEvent, registerListener, trackBlobUrl, trackOperation } from './telemetry.js';
 import {
   downloadAttachmentOnPlatform,
@@ -32,8 +30,18 @@ import {
 } from './capacitorConnector.js';
 
 export const NOTE_CATEGORIES = ['Personal', 'Work', 'Study', 'Ideas'];
-export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+export const MAX_IMAGE_INPUT_BYTES = 100 * 1024 * 1024;
+export const CHUNK_RAW_BYTES = 600000;
+export const MAX_CHUNK_COUNT = 200;
 export const MAX_SHARED_MEMBERS = 50;
+
+export function formatFileSize(bytes = 0) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(value < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
 
 export function deriveTitleFromFilename(filename = '') {
   const raw = String(filename || '').trim();
@@ -131,11 +139,33 @@ export function findDuplicateNotesInFolder(notes = [], folderId = '') {
 
 const NOTES_COLLECTION = 'notes';
 const ATTACHMENTS_COLLECTION = 'noteAttachments';
-const CHUNK_CHAR_SIZE = 600000;
-const STORAGE_SKIP_KEY = 'notenest-skip-storage';
+const CHUNK_UPLOAD_CONCURRENCY = 4;
+const CHUNK_DOWNLOAD_CONCURRENCY = 6;
+const CHUNK_RETRY_COUNT = 2;
+const CHUNK_OP_TIMEOUT_MS = 30000;
+const MAX_CACHEABLE_BLOB_BYTES = 10 * 1024 * 1024;
 const NOTES_QUERY_LIMIT = 500;
 const SHARED_NOTES_QUERY_LIMIT = 250;
 const BATCH_WRITE_LIMIT = 450;
+
+async function retryAsync(task, retries = CHUNK_RETRY_COUNT, baseDelayMs = 400) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await task();
+    } catch (err) {
+      lastError = err;
+      const code = err?.code || '';
+      if (code === 'permission-denied' || code === 'invalid-argument' || code === 'resource-exhausted') {
+        throw err;
+      }
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, baseDelayMs * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
 
 function assertDbReady() {
   if (!isFirebaseConfigured || !db) {
@@ -158,6 +188,9 @@ function formatFirebaseSaveError(error, context = 'save') {
   const code = error?.code || '';
   if (code === 'permission-denied' || /insufficient permissions/i.test(error?.message || '')) {
     return 'Firestore permission denied. Publish the latest firestore.rules in Firebase Console → Firestore → Rules.';
+  }
+  if (code === 'resource-exhausted') {
+    return 'Firestore quota or storage limit reached. Upgrade your plan or delete unused attachments.';
   }
   if (code === 'unavailable') {
     return 'Cannot reach Cloud Firestore. Check your internet connection.';
@@ -280,7 +313,7 @@ export async function prepareAttachmentFile(file) {
   }
 
   const normalized = ensureImageFilenameExtension(file);
-  // Keep smaller images and animated GIFs untouched; compress large photos so they fit under 3 MB.
+  // Keep smaller images and animated GIFs untouched; compress large photos so previews load quickly.
   const TARGET_COMPRESSED_BYTES = 2.4 * 1024 * 1024;
   if (
     normalized.size <= TARGET_COMPRESSED_BYTES ||
@@ -317,7 +350,7 @@ export async function prepareAttachmentFile(file) {
       const blob = await new Promise((resolve) =>
         canvas.toBlob(resolve, 'image/jpeg', quality)
       );
-      if (blob && blob.size <= MAX_ATTACHMENT_BYTES) {
+      if (blob && blob.size < normalized.size && blob.size <= MAX_ATTACHMENT_BYTES) {
         const baseName = normalized.name.replace(/\.[^/.]+$/, '') || 'photo';
         return new File([blob], `${baseName}.jpg`, {
           type: 'image/jpeg',
@@ -346,13 +379,39 @@ function uint8ToBase64(bytes) {
   return btoa(binary);
 }
 
-function base64ToBlob(base64, mimeType) {
+function base64ToUint8Array(base64) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+  return bytes;
+}
+
+function base64ToBlob(base64, mimeType) {
+  return new Blob([base64ToUint8Array(base64)], {
+    type: mimeType || 'application/octet-stream',
+  });
+}
+
+function chunksToBlob(orderedBase64Chunks, mimeType) {
+  const type = mimeType || 'application/octet-stream';
+  if (orderedBase64Chunks.length === 0) {
+    return new Blob([], { type });
+  }
+
+  const canDecodeIndividually = orderedBase64Chunks.every(
+    (chunk, idx) => idx === orderedBase64Chunks.length - 1 || chunk.length % 4 === 0
+  );
+
+  if (canDecodeIndividually) {
+    const byteParts = orderedBase64Chunks.map((chunk) =>
+      chunk ? base64ToUint8Array(chunk) : new Uint8Array(0)
+    );
+    return new Blob(byteParts, { type });
+  }
+
+  return base64ToBlob(orderedBase64Chunks.join(''), type);
 }
 
 export function normalizeSharedEmails(emails = []) {
@@ -367,17 +426,13 @@ export function normalizeSharedEmails(emails = []) {
   return Array.from(unique).slice(0, MAX_SHARED_MEMBERS);
 }
 
-async function uploadAttachmentToFirestore(uid, file, sharedWith = []) {
+async function uploadAttachmentToFirestore(uid, file, sharedWith = [], onProgress = null) {
   assertDbReady();
-  const buffer = await file.arrayBuffer();
-  const base64 = uint8ToBase64(new Uint8Array(buffer));
 
-  const chunks = [];
-  for (let offset = 0; offset < base64.length; offset += CHUNK_CHAR_SIZE) {
-    chunks.push(base64.slice(offset, offset + CHUNK_CHAR_SIZE));
-  }
-  if (chunks.length === 0) {
-    chunks.push('');
+  const totalBytes = file.size || 0;
+  const totalChunks = Math.max(1, Math.ceil(totalBytes / CHUNK_RAW_BYTES));
+  if (totalChunks > MAX_CHUNK_COUNT) {
+    throw new Error(`Attachment exceeds the maximum chunk limit (${MAX_CHUNK_COUNT} chunks).`);
   }
 
   const attachmentRef = doc(collection(db, ATTACHMENTS_COLLECTION));
@@ -387,27 +442,69 @@ async function uploadAttachmentToFirestore(uid, file, sharedWith = []) {
       sharedWith: normalizeSharedEmails(sharedWith),
       name: file.name,
       mimeType: file.type || 'application/octet-stream',
-      size: file.size,
-      chunkCount: chunks.length,
+      size: totalBytes,
+      chunkCount: totalChunks,
       createdAt: serverTimestamp(),
     }),
-    10000,
+    15000,
     'Saving attachment metadata timed out. Publish the latest firestore.rules in Firebase Console.'
   );
 
-  try {
-    await Promise.all(
-      chunks.map((chunkData, index) =>
-        setDoc(doc(db, ATTACHMENTS_COLLECTION, attachmentRef.id, 'chunks', String(index)), {
-          uid,
-          index,
-          data: chunkData,
-        })
-      )
-    );
-  } catch (err) {
-    await deleteDoc(attachmentRef).catch(() => {});
-    throw err;
+  const indices = Array.from({ length: totalChunks }, (_, i) => i);
+  let completedChunks = 0;
+  let uploadedBytes = 0;
+  let firstError = null;
+
+  onProgress?.({
+    phase: 'upload',
+    done: 0,
+    total: totalChunks,
+    percent: 0,
+    bytesDone: 0,
+    bytesTotal: totalBytes,
+  });
+
+  const results = await runWithConcurrency(indices, CHUNK_UPLOAD_CONCURRENCY, async (index) => {
+    if (firstError) return;
+
+    const start = index * CHUNK_RAW_BYTES;
+    const end = Math.min(start + CHUNK_RAW_BYTES, totalBytes);
+    const slice = end > start ? file.slice(start, end) : null;
+    const chunkData = slice ? uint8ToBase64(new Uint8Array(await slice.arrayBuffer())) : '';
+
+    try {
+      await retryAsync(() =>
+        withTimeout(
+          setDoc(doc(db, ATTACHMENTS_COLLECTION, attachmentRef.id, 'chunks', String(index)), {
+            uid,
+            index,
+            data: chunkData,
+          }),
+          CHUNK_OP_TIMEOUT_MS,
+          `Uploading chunk ${index + 1}/${totalChunks} timed out. Check your internet connection.`
+        )
+      );
+    } catch (err) {
+      firstError = firstError || err;
+      throw err;
+    }
+
+    completedChunks += 1;
+    uploadedBytes += Math.max(0, end - start);
+    onProgress?.({
+      phase: 'upload',
+      done: completedChunks,
+      total: totalChunks,
+      percent: Math.round((completedChunks / totalChunks) * 100),
+      bytesDone: Math.min(uploadedBytes, totalBytes),
+      bytesTotal: totalBytes,
+    });
+  });
+
+  const failed = results.find((r) => r.status === 'rejected');
+  if (failed || firstError) {
+    await deleteNoteAttachment(null, attachmentRef.id).catch(() => {});
+    throw failed?.reason || firstError;
   }
 
   return {
@@ -416,65 +513,30 @@ async function uploadAttachmentToFirestore(uid, file, sharedWith = []) {
   };
 }
 
-export async function uploadNoteAttachment(uid, file, sharedWith = []) {
+export async function uploadNoteAttachment(uid, file, sharedWith = [], onProgress = null) {
   if (!uid) throw new Error('You must be signed in to upload files.');
   if (!file) return null;
 
   const preparedFile = await prepareAttachmentFile(file);
 
   if (preparedFile.size > MAX_ATTACHMENT_BYTES) {
-    throw new Error('Attachment must be smaller than 3 MB.');
+    throw new Error('Attachment must be smaller than 100 MB.');
   }
 
   return trackOperation(
     'attachment.upload',
     async () => {
-      const skipStorage =
-        typeof sessionStorage !== 'undefined' && sessionStorage.getItem(STORAGE_SKIP_KEY) === '1';
-
-      if (storage && !skipStorage) {
-        const safeName = preparedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const attachmentPath = `users/${uid}/notes/${Date.now()}_${safeName}`;
-        const fileRef = ref(storage, attachmentPath);
-
-        try {
-          await withTimeout(
-            uploadBytes(fileRef, preparedFile, {
-              contentType: preparedFile.type || 'application/octet-stream',
-            }),
-            3500,
-            'Storage unavailable'
-          );
-          const attachmentUrl = await withTimeout(
-            getDownloadURL(fileRef),
-            3500,
-            'Storage URL unavailable'
-          );
-
-          return {
-            attachmentName: preparedFile.name,
-            attachmentUrl,
-            attachmentPath,
-          };
-        } catch {
-          logEvent('warn', 'storage', 'Firebase Storage unavailable; caching fallback to Firestore chunks');
-          if (typeof sessionStorage !== 'undefined') {
-            sessionStorage.setItem(STORAGE_SKIP_KEY, '1');
-          }
-        }
-      }
-
       try {
-        return await uploadAttachmentToFirestore(uid, preparedFile, sharedWith);
+        return await uploadAttachmentToFirestore(uid, preparedFile, sharedWith, onProgress);
       } catch (error) {
         throw new Error(formatFirebaseSaveError(error, 'save attachment'));
       }
     },
-    { category: 'storage', slowThresholdMs: 1500 }
+    { category: 'storage', slowThresholdMs: 5000 }
   );
 }
 
-async function fetchFirestoreAttachmentPayload(note) {
+async function fetchFirestoreAttachmentPayload(note, onProgress = null) {
   assertDbReady();
   try {
     const metaSnap = await getDoc(doc(db, ATTACHMENTS_COLLECTION, note.attachmentId));
@@ -483,17 +545,68 @@ async function fetchFirestoreAttachmentPayload(note) {
     }
 
     const meta = metaSnap.data();
-    const chunksCollection = collection(db, ATTACHMENTS_COLLECTION, note.attachmentId, 'chunks');
-    const chunksQuery = !note.isShared && meta?.uid
-      ? query(chunksCollection, where('uid', '==', meta.uid))
-      : chunksCollection;
-    const chunksSnap = await getDocs(chunksQuery);
+    const expectedCount = Number(meta.chunkCount) || 0;
+    let orderedBase64Chunks = [];
 
-    const ordered = chunksSnap.docs
-      .map((d) => ({ index: Number(d.id), ...d.data() }))
-      .sort((a, b) => a.index - b.index);
+    if (expectedCount > 10) {
+      const indices = Array.from({ length: expectedCount }, (_, i) => i);
+      orderedBase64Chunks = new Array(expectedCount).fill('');
+      let completedChunks = 0;
+      let firstError = null;
 
-    const base64 = ordered.map((c) => c.data || '').join('');
+      onProgress?.({
+        phase: 'download',
+        done: 0,
+        total: expectedCount,
+        percent: 0,
+      });
+
+      const results = await runWithConcurrency(indices, CHUNK_DOWNLOAD_CONCURRENCY, async (index) => {
+        if (firstError) return;
+
+        try {
+          const chunkSnap = await retryAsync(() =>
+            withTimeout(
+              getDoc(doc(db, ATTACHMENTS_COLLECTION, note.attachmentId, 'chunks', String(index))),
+              CHUNK_OP_TIMEOUT_MS,
+              `Loading chunk ${index + 1}/${expectedCount} timed out. Check your internet connection.`
+            )
+          );
+          if (!chunkSnap.exists()) {
+            throw new Error(`Attachment chunk ${index + 1}/${expectedCount} is missing.`);
+          }
+          orderedBase64Chunks[index] = chunkSnap.data()?.data || '';
+        } catch (err) {
+          firstError = firstError || err;
+          throw err;
+        }
+
+        completedChunks += 1;
+        onProgress?.({
+          phase: 'download',
+          done: completedChunks,
+          total: expectedCount,
+          percent: Math.round((completedChunks / expectedCount) * 100),
+        });
+      });
+
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed || firstError) {
+        throw failed?.reason || firstError;
+      }
+    } else {
+      const chunksCollection = collection(db, ATTACHMENTS_COLLECTION, note.attachmentId, 'chunks');
+      const chunksQuery = !note.isShared && meta?.uid
+        ? query(chunksCollection, where('uid', '==', meta.uid))
+        : chunksCollection;
+      const chunksSnap = await getDocs(chunksQuery);
+
+      orderedBase64Chunks = chunksSnap.docs
+        .map((d) => ({ index: Number(d.id), ...d.data() }))
+        .sort((a, b) => a.index - b.index)
+        .map((c) => c.data || '');
+    }
+
     const rawMime = meta.mimeType || 'application/octet-stream';
     const fileName = meta.name || note.attachmentName || 'attachment';
     const previewKind = isSafeInlinePreview(rawMime, fileName);
@@ -506,8 +619,8 @@ async function fetchFirestoreAttachmentPayload(note) {
           ? rawMime
           : 'application/octet-stream';
 
-    const blob = base64ToBlob(base64, safeBlobType);
-    return { blob, name: fileName, mimeType: safeBlobType, previewKind };
+    const blob = chunksToBlob(orderedBase64Chunks, safeBlobType);
+    return { blob, name: fileName, mimeType: safeBlobType, previewKind, size: blob.size };
   } catch (error) {
     if (error?.message === 'Attachment was not found.') {
       throw error;
@@ -516,7 +629,7 @@ async function fetchFirestoreAttachmentPayload(note) {
   }
 }
 
-export async function loadNoteAttachmentBlob(note) {
+export async function loadNoteAttachmentBlob(note, onProgress = null) {
   if (!note) return null;
 
   if (note.attachmentUrl) {
@@ -535,14 +648,15 @@ export async function loadNoteAttachmentBlob(note) {
       name: fileName,
       mimeType: rawMime,
       previewKind: isSafeInlinePreview(rawMime, fileName),
+      size: blob.size,
     };
   }
 
   if (!note.attachmentId) return null;
   return trackOperation(
     'attachment.loadBlob',
-    () => fetchFirestoreAttachmentPayload(note),
-    { category: 'db', slowThresholdMs: 1200 }
+    () => fetchFirestoreAttachmentPayload(note, onProgress),
+    { category: 'db', slowThresholdMs: 3000 }
   );
 }
 
@@ -564,20 +678,23 @@ export async function loadNoteAttachmentCached(note) {
   const loadPromise = (async () => {
     const loaded = await loadNoteAttachment(note);
     if (!loaded) return null;
-    if (PREVIEW_CACHE.size >= MAX_PREVIEW_CACHE_ENTRIES) {
-      const oldestKey = PREVIEW_CACHE.keys().next().value;
-      const oldest = PREVIEW_CACHE.get(oldestKey);
-      oldest?.cleanup?.();
-      PREVIEW_CACHE.delete(oldestKey);
-    }
     const entry = {
       url: loaded.url,
       name: loaded.name,
       mimeType: loaded.mimeType,
       previewKind: loaded.previewKind,
+      size: loaded.size || 0,
       cleanup: loaded.revoke,
     };
-    PREVIEW_CACHE.set(key, entry);
+    if ((loaded.size || 0) <= MAX_CACHEABLE_BLOB_BYTES) {
+      if (PREVIEW_CACHE.size >= MAX_PREVIEW_CACHE_ENTRIES) {
+        const oldestKey = PREVIEW_CACHE.keys().next().value;
+        const oldest = PREVIEW_CACHE.get(oldestKey);
+        oldest?.cleanup?.();
+        PREVIEW_CACHE.delete(oldestKey);
+      }
+      PREVIEW_CACHE.set(key, entry);
+    }
     return entry;
   })().finally(() => {
     INFLIGHT_PREVIEW_LOADS.delete(key);
@@ -587,7 +704,7 @@ export async function loadNoteAttachmentCached(note) {
   return loadPromise;
 }
 
-export async function loadNoteAttachment(note) {
+export async function loadNoteAttachment(note, onProgress = null) {
   if (!note) return null;
 
   if (note.attachmentUrl) {
@@ -599,6 +716,7 @@ export async function loadNoteAttachment(note) {
       name: note.attachmentName || 'attachment',
       mimeType: '',
       previewKind: isSafeInlinePreview('', note.attachmentName),
+      size: 0,
       revoke: () => {},
     };
   }
@@ -609,7 +727,10 @@ export async function loadNoteAttachment(note) {
   return trackOperation(
     'attachment.load',
     async () => {
-      const { blob, name, mimeType, previewKind } = await fetchFirestoreAttachmentPayload(note);
+      const { blob, name, mimeType, previewKind, size } = await fetchFirestoreAttachmentPayload(
+        note,
+        onProgress
+      );
       const objectUrl = URL.createObjectURL(blob);
       const untrackBlob = trackBlobUrl(objectUrl);
 
@@ -618,13 +739,14 @@ export async function loadNoteAttachment(note) {
         name,
         mimeType,
         previewKind,
+        size,
         revoke: () => {
           untrackBlob();
           URL.revokeObjectURL(objectUrl);
         },
       };
     },
-    { category: 'db', slowThresholdMs: 1200 }
+    { category: 'db', slowThresholdMs: 3000 }
   );
 }
 
@@ -841,6 +963,7 @@ export async function createNote(
     sharedWith = [],
     ownerEmail = '',
     ownerName = '',
+    onProgress = null,
   }
 ) {
   assertDbReady();
@@ -855,7 +978,7 @@ export async function createNote(
 
       let attachmentMeta = null;
       if (attachmentFile) {
-        attachmentMeta = await uploadNoteAttachment(uid, attachmentFile, members);
+        attachmentMeta = await uploadNoteAttachment(uid, attachmentFile, members, onProgress);
       }
 
       const finalCategory = NOTE_CATEGORIES.includes(category) ? category : 'Study';
@@ -946,25 +1069,37 @@ export async function updateNote(uid, noteId, updates) {
         payload.ownerName = updates.ownerName.trim().slice(0, 120);
       }
 
+      let newlyUploaded = null;
+      let shouldDeletePreviousAfterUpdate = false;
+
       if (updates.attachmentFile) {
-        await deleteNoteAttachment(updates.previousAttachmentPath, updates.previousAttachmentId);
-        const uploaded = await uploadNoteAttachment(uid, updates.attachmentFile, members || []);
-        payload.attachmentName = uploaded.attachmentName;
-        if (uploaded.attachmentUrl) {
-          payload.attachmentUrl = uploaded.attachmentUrl;
-          payload.attachmentPath = uploaded.attachmentPath;
+        newlyUploaded = await uploadNoteAttachment(
+          uid,
+          updates.attachmentFile,
+          members || [],
+          updates.onProgress || null
+        );
+        payload.attachmentName = newlyUploaded.attachmentName;
+        if (newlyUploaded.attachmentUrl) {
+          payload.attachmentUrl = newlyUploaded.attachmentUrl;
+          payload.attachmentPath = newlyUploaded.attachmentPath;
           payload.attachmentId = deleteField();
-        } else if (uploaded.attachmentId) {
-          payload.attachmentId = uploaded.attachmentId;
+        } else if (newlyUploaded.attachmentId) {
+          payload.attachmentId = newlyUploaded.attachmentId;
           payload.attachmentUrl = deleteField();
           payload.attachmentPath = deleteField();
         }
+        shouldDeletePreviousAfterUpdate = Boolean(
+          updates.previousAttachmentPath || updates.previousAttachmentId
+        );
       } else if (updates.removeAttachment) {
-        await deleteNoteAttachment(updates.previousAttachmentPath, updates.previousAttachmentId);
         payload.attachmentName = deleteField();
         payload.attachmentUrl = deleteField();
         payload.attachmentPath = deleteField();
         payload.attachmentId = deleteField();
+        shouldDeletePreviousAfterUpdate = Boolean(
+          updates.previousAttachmentPath || updates.previousAttachmentId
+        );
       } else if (updates.previousAttachmentId && members) {
         await updateDoc(doc(db, ATTACHMENTS_COLLECTION, updates.previousAttachmentId), {
           sharedWith: members,
@@ -978,7 +1113,14 @@ export async function updateNote(uid, noteId, updates) {
           'Updating timed out. Make sure Cloud Firestore is created and firestore.rules are published.'
         );
       } catch (error) {
+        if (newlyUploaded) {
+          await deleteNoteAttachment(newlyUploaded.attachmentPath, newlyUploaded.attachmentId);
+        }
         throw new Error(formatFirebaseSaveError(error, 'update note'));
+      }
+
+      if (shouldDeletePreviousAfterUpdate) {
+        await deleteNoteAttachment(updates.previousAttachmentPath, updates.previousAttachmentId);
       }
     },
     { category: 'db', slowThresholdMs: 1200 }

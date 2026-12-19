@@ -35,10 +35,12 @@ import {
 } from '@notenest/shared/services/capacitorConnector';
 import {
   MAX_ATTACHMENT_BYTES,
+  MAX_IMAGE_INPUT_BYTES,
   MAX_SHARED_MEMBERS,
   deduplicateUploadFiles,
   deriveTitleFromFilename,
   findDuplicateNotesInFolder,
+  formatFileSize,
   isImageAttachmentName,
   isImageFile,
   normalizeSharedEmails,
@@ -126,7 +128,7 @@ export default function Dashboard() {
   const [deletingFolder, setDeletingFolder] = useState(false);
 
   const [bulkUploading, setBulkUploading] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState({ done: 0, total: 0 });
+  const [bulkProgress, setBulkProgress] = useState({ done: 0, total: 0, chunkPercent: 0, label: '' });
   const [folderDragging, setFolderDragging] = useState(false);
   const [cleaningDuplicates, setCleaningDuplicates] = useState(false);
   const bulkInputRef = useRef(null);
@@ -429,9 +431,9 @@ export default function Dashboard() {
       return;
     }
 
-    const valid = incoming.filter((f) => f.size <= 15 * 1024 * 1024);
+    const valid = incoming.filter((f) => f.size <= MAX_IMAGE_INPUT_BYTES);
     if (valid.length < incoming.length) {
-      toast.error('Skipped image(s) larger than 15 MB.');
+      toast.error(`Skipped image(s) larger than ${formatFileSize(MAX_IMAGE_INPUT_BYTES)}.`);
     }
     if (valid.length === 0) {
       if (imageUploadRef.current) imageUploadRef.current.value = '';
@@ -446,12 +448,12 @@ export default function Dashboard() {
     }
 
     setBulkUploading(true);
-    setBulkProgress({ done: 0, total: uniqueFiles.length });
+    setBulkProgress({ done: 0, total: uniqueFiles.length, chunkPercent: 0, label: '' });
     let successCount = 0;
     let completedCount = 0;
     let lastErr = '';
 
-    await runWithConcurrency(uniqueFiles, 3, async (file) => {
+    await runWithConcurrency(uniqueFiles, 2, async (file) => {
       try {
         await addNote({
           title: deriveTitleFromFilename(file.name),
@@ -462,18 +464,25 @@ export default function Dashboard() {
           sharedWith: [],
           pinned: false,
           attachmentFile: file,
+          onProgress: (p) => {
+            setBulkProgress((prev) => ({
+              ...prev,
+              chunkPercent: p.percent,
+              label: `${file.name} (${p.done}/${p.total} chunks)`,
+            }));
+          },
         });
         successCount += 1;
       } catch (err) {
         lastErr = err?.message || 'Upload failed';
       } finally {
         completedCount += 1;
-        setBulkProgress({ done: completedCount, total: uniqueFiles.length });
+        setBulkProgress({ done: completedCount, total: uniqueFiles.length, chunkPercent: 0, label: '' });
       }
     });
 
     setBulkUploading(false);
-    setBulkProgress({ done: 0, total: 0 });
+    setBulkProgress({ done: 0, total: 0, chunkPercent: 0, label: '' });
     if (imageUploadRef.current) imageUploadRef.current.value = '';
 
     if (successCount > 0) {
@@ -535,12 +544,15 @@ export default function Dashboard() {
 
         let createdCount = 0;
         let lastErr = null;
-        const results = await runWithConcurrency(uniqueFiles, 3, async (file) => {
+        const results = await runWithConcurrency(uniqueFiles, 2, async (file) => {
           await addNote({
             ...formData,
             sharedWith: mergedSharedWith,
             title: deriveTitleFromFilename(file.name),
             attachmentFile: file,
+            onProgress: (p) => {
+              formData.onProgress?.({ ...p, fileName: file.name });
+            },
           });
         });
         for (const res of results) {
@@ -595,7 +607,7 @@ export default function Dashboard() {
     const valid = [];
     const oversized = [];
     for (const file of incoming) {
-      const limitBytes = isImageFile(file) ? 15 * 1024 * 1024 : MAX_ATTACHMENT_BYTES;
+      const limitBytes = isImageFile(file) ? MAX_IMAGE_INPUT_BYTES : MAX_ATTACHMENT_BYTES;
       if (file.size > limitBytes) {
         oversized.push(file.name);
       } else {
@@ -604,7 +616,7 @@ export default function Dashboard() {
     }
 
     if (oversized.length > 0) {
-      toast.error(`Skipped ${oversized.length} file(s) over 3 MB.`);
+      toast.error(`Skipped ${oversized.length} file(s) over 100 MB.`);
     }
     if (valid.length === 0) {
       if (bulkInputRef.current) bulkInputRef.current.value = '';
@@ -626,13 +638,13 @@ export default function Dashboard() {
     }
 
     setBulkUploading(true);
-    setBulkProgress({ done: 0, total: uniqueFiles.length });
+    setBulkProgress({ done: 0, total: uniqueFiles.length, chunkPercent: 0, label: '' });
 
     const inheritedMembers = normalizeSharedEmails(activeFolder.sharedWith);
     let successCount = 0;
     let completedCount = 0;
     let lastError = '';
-    await runWithConcurrency(uniqueFiles, 3, async (file) => {
+    await runWithConcurrency(uniqueFiles, 2, async (file) => {
       try {
         await addNote({
           title: deriveTitleFromFilename(file.name),
@@ -643,18 +655,25 @@ export default function Dashboard() {
           sharedWith: inheritedMembers,
           pinned: false,
           attachmentFile: file,
+          onProgress: (p) => {
+            setBulkProgress((prev) => ({
+              ...prev,
+              chunkPercent: p.percent,
+              label: `${file.name} (${p.done}/${p.total} chunks)`,
+            }));
+          },
         });
         successCount += 1;
       } catch (err) {
         lastError = err?.message || 'Upload failed';
       } finally {
         completedCount += 1;
-        setBulkProgress({ done: completedCount, total: uniqueFiles.length });
+        setBulkProgress({ done: completedCount, total: uniqueFiles.length, chunkPercent: 0, label: '' });
       }
     });
 
     setBulkUploading(false);
-    setBulkProgress({ done: 0, total: 0 });
+    setBulkProgress({ done: 0, total: 0, chunkPercent: 0, label: '' });
     if (bulkInputRef.current) bulkInputRef.current.value = '';
 
     if (successCount === uniqueFiles.length) {
@@ -998,9 +1017,20 @@ export default function Dashboard() {
           {bulkUploading && (
             <div className="bulk-upload-banner" role="status">
               <Loader2 size={18} className="spin" />
-              <span>
-                Uploading {bulkProgress.done} of {bulkProgress.total} files (naming automatically from PDF names)...
-              </span>
+              <div className="bulk-upload-content">
+                <span>
+                  Uploading {bulkProgress.done} of {bulkProgress.total} files
+                  {bulkProgress.label ? ` — ${bulkProgress.label}` : ' (naming automatically from file names)...'}
+                </span>
+                {bulkProgress.chunkPercent > 0 && (
+                  <div className="upload-progress-track" aria-hidden="true">
+                    <div
+                      className="upload-progress-fill"
+                      style={{ width: `${bulkProgress.chunkPercent}%` }}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

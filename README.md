@@ -12,7 +12,7 @@ NoteNest is a modern, responsive SaaS notes management platform built with React
 - **Real-Time Cloud Sync**: Instant Firestore `onSnapshot` synchronization scoped strictly to the authenticated user (`uid`).
 - **Full Notes CRUD**: Create, read, update, pin/unpin, and delete notes (with confirmation dialog and toast feedback).
 - **Study Group Sharing**: Add friends by email to share notes for studying, view incoming notes under **Shared with Me**, and copy shared notes into your own workspace.
-- **Attachments**: Optional file attachments up to 5 MB stored in Firebase Storage.
+- **Attachments**: Optional file attachments up to 100 MB stored in Firestore chunks (with photo auto-compression and live chunk progress).
 - **Search, Filter & Sort**:
   - Instant search across note titles and content.
   - Filter by **All Notes**, **Pinned Notes**, or categories (**Personal**, **Work**, **Study**, **Ideas**).

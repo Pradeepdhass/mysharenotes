@@ -20,9 +20,11 @@ import toast from 'react-hot-toast';
 import ShareFriendsPicker from './ShareFriendsPicker';
 import {
   MAX_ATTACHMENT_BYTES,
+  MAX_IMAGE_INPUT_BYTES,
   MAX_SHARED_MEMBERS,
   deriveTitleFromFilename,
   downloadNoteAttachment,
+  formatFileSize,
   isImageAttachmentName,
   isImageFile,
   loadNoteAttachment,
@@ -33,7 +35,6 @@ import {
 import { isNativeMobile } from '@notenest/shared/services/capacitorConnector';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_IMAGE_INPUT_BYTES = 15 * 1024 * 1024;
 
 function formatFullDate(timestamp) {
   if (!timestamp) return 'Just now';
@@ -119,7 +120,9 @@ export default function NoteModal({
   const [openingFile, setOpeningFile] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewProgress, setPreviewProgress] = useState(null);
   const [previewError, setPreviewError] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [fileError, setFileError] = useState('');
   const [titleError, setTitleError] = useState('');
   const [submitError, setSubmitError] = useState('');
@@ -152,6 +155,8 @@ export default function NoteModal({
     setRemoveAttachment(false);
     setIsDraggingFile(false);
     setOpeningFile(false);
+    setPreviewProgress(null);
+    setUploadProgress(null);
     setFileError('');
     setTitleError('');
     setSubmitError('');
@@ -243,6 +248,7 @@ export default function NoteModal({
     if (!isOpen || mode !== 'view' || !note || (!note.attachmentUrl && !note.attachmentId)) {
       setPreviewAttachment(null);
       setPreviewLoading(false);
+      setPreviewProgress(null);
       setPreviewError('');
       return undefined;
     }
@@ -250,9 +256,14 @@ export default function NoteModal({
     let cancelled = false;
     let revokeFn = null;
     setPreviewLoading(true);
+    setPreviewProgress(null);
     setPreviewError('');
 
-    loadNoteAttachment(note)
+    loadNoteAttachment(note, (progress) => {
+      if (!cancelled) {
+        setPreviewProgress(progress);
+      }
+    })
       .then((loaded) => {
         if (cancelled) {
           loaded?.revoke?.();
@@ -302,7 +313,7 @@ export default function NoteModal({
 
     if (oversized.length > 0) {
       setFileError(
-        `Skipped ${oversized.length} file(s) exceeding size limit (3 MB for PDFs/docs, 15 MB for photos): ${oversized.join(', ')}`
+        `Skipped ${oversized.length} file(s) exceeding the 100 MB limit: ${oversized.join(', ')}`
       );
     } else {
       setFileError('');
@@ -455,6 +466,7 @@ export default function NoteModal({
     const selectedFolder = ownFolders.find((f) => f.id === folderId) || null;
 
     setSaving(true);
+    setUploadProgress(null);
     setSubmitError('');
     try {
       await onSave({
@@ -470,9 +482,13 @@ export default function NoteModal({
         removeAttachment,
         previousAttachmentPath: note?.attachmentPath || null,
         previousAttachmentId: note?.attachmentId || null,
+        onProgress: (progress) => {
+          setUploadProgress(progress);
+        },
       });
     } catch (err) {
       setSubmitError(err?.message || 'Unable to save note. Please try again.');
+      setUploadProgress(null);
       setSaving(false);
     }
   };
@@ -617,7 +633,19 @@ export default function NoteModal({
                   {previewLoading ? (
                     <div className="fullscreen-preview-loading">
                       <Loader2 size={26} className="spin" />
-                      <span>Loading {note.attachmentName}...</span>
+                      <span>
+                        {previewProgress?.total > 1
+                          ? `Loading ${note.attachmentName} (${previewProgress.percent}% · ${previewProgress.done}/${previewProgress.total} chunks)...`
+                          : `Loading ${note.attachmentName}...`}
+                      </span>
+                      {previewProgress?.total > 1 && (
+                        <div className="upload-progress-track upload-progress-track-inline" aria-hidden="true">
+                          <div
+                            className="upload-progress-fill"
+                            style={{ width: `${previewProgress.percent}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                   ) : previewError ? (
                     <div className="dashboard-error" role="alert">
@@ -902,8 +930,8 @@ export default function NoteModal({
               <div className="attachment-label-row">
                 <label htmlFor="note-attachment-input">
                   {isEditing
-                    ? 'Photo / PDF / File (PDF max 3 MB, photos auto-compressed)'
-                    : 'Photos / PDFs / Files (Select multiple or paste image)'}
+                    ? 'Photo / PDF / File (up to 100 MB, stored in chunks)'
+                    : 'Photos / PDFs / Files (up to 100 MB each, select multiple or paste image)'}
                 </label>
                 <button
                   type="button"
@@ -950,6 +978,9 @@ export default function NoteModal({
                           )}
                           <span className="attachment-name" title={file.name}>
                             {file.name}
+                          </span>
+                          <span className="attachment-size-label">
+                            {formatFileSize(file.size)}
                           </span>
                         </span>
                         <button
@@ -1064,6 +1095,27 @@ export default function NoteModal({
               {fileError && <p className="field-error">{fileError}</p>}
             </div>
 
+            {saving && uploadProgress && uploadProgress.total > 0 && (
+              <div className="upload-progress-box" role="status" aria-live="polite">
+                <div className="upload-progress-meta">
+                  <span>
+                    {uploadProgress.fileName
+                      ? `Uploading ${uploadProgress.fileName}`
+                      : 'Uploading chunks'}
+                  </span>
+                  <span>
+                    {uploadProgress.done}/{uploadProgress.total} ({uploadProgress.percent}%)
+                  </span>
+                </div>
+                <div className="upload-progress-track" aria-hidden="true">
+                  <div
+                    className="upload-progress-fill"
+                    style={{ width: `${uploadProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             {submitError && (
               <div className="dashboard-error" role="alert" style={{ marginBottom: 0 }}>
                 <span>{submitError}</span>
@@ -1084,7 +1136,9 @@ export default function NoteModal({
               {saving ? (
                 <>
                   <Loader2 size={17} className="spin" />
-                  Saving...
+                  {uploadProgress?.total > 1
+                    ? `Uploading ${uploadProgress.percent}%...`
+                    : 'Saving...'}
                 </>
               ) : isEditing ? (
                 'Save Changes'
