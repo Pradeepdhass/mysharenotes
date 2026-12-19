@@ -4,6 +4,7 @@ import './styles/global.css';
 import './styles/auth.css';
 import './styles/dashboard.css';
 import './styles/components.css';
+import './styles/settings.css';
 import App from './App';
 import { initNativeConnector } from '@notenest/shared/services/capacitorConnector';
 

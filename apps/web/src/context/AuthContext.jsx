@@ -146,6 +146,23 @@ export function AuthProvider({ children }) {
     await sendEmailVerification(auth.currentUser);
   };
 
+  const updateDisplayName = async (fullName) => {
+    ensureConfigured();
+    if (!auth.currentUser) {
+      throw new Error('Please sign in first to update your profile.');
+    }
+    const trimmedName = String(fullName || '').trim().slice(0, 120);
+    if (trimmedName.length < 2) {
+      throw new Error('Display name must be at least 2 characters.');
+    }
+    await updateProfile(auth.currentUser, { displayName: trimmedName });
+    await auth.currentUser.reload();
+    setUser(auth.currentUser);
+    setProfileVersion((v) => v + 1);
+    await syncUserProfile(auth.currentUser);
+    return auth.currentUser;
+  };
+
   const logout = async () => {
     ensureConfigured();
     clearAttachmentPreviewCache();
@@ -164,6 +181,7 @@ export function AuthProvider({ children }) {
     loginWithGoogle,
     resetPassword,
     resendVerificationEmail,
+    updateDisplayName,
     logout,
   };
 

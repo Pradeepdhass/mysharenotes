@@ -12,6 +12,7 @@ import { getDiagnosticsReport, startCpuMonitor } from '@notenest/shared/services
 import { registerNativeBackHandler } from '@notenest/shared/services/capacitorConnector';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 export default function App() {
   useEffect(() => {
@@ -37,6 +38,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <Dashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <ProtectedRoute>
+                  <Settings />
                 </ProtectedRoute>
               }
             />

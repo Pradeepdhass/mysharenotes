@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, LogOut, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Download, Menu, Moon, Search, Settings, Sun, X } from 'lucide-react';
 
 export default function Header({
   searchQuery,
@@ -7,11 +8,11 @@ export default function Header({
   theme,
   onToggleTheme,
   user,
-  onLogout,
   onOpenSidebar,
   canInstallApp = false,
   onInstallApp,
 }) {
+  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -143,24 +144,12 @@ export default function Header({
                 className="dropdown-item"
                 role="menuitem"
                 onClick={() => {
-                  onToggleTheme();
                   setMenuOpen(false);
+                  navigate('/settings');
                 }}
               >
-                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                <span>{theme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
-              </button>
-              <button
-                type="button"
-                className="dropdown-item dropdown-item-danger"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onLogout();
-                }}
-              >
-                <LogOut size={16} />
-                <span>Sign Out</span>
+                <Settings size={16} />
+                <span>Settings</span>
               </button>
             </div>
           )}
