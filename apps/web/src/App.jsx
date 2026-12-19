@@ -6,6 +6,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import Loading from './components/Loading';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import ForgotPassword from './pages/ForgotPassword';
 import { getDbConnectionInfo } from '@notenest/shared/firebase/config';
 import { getDiagnosticsReport, startCpuMonitor } from '@notenest/shared/services/telemetry';
 import { registerNativeBackHandler } from '@notenest/shared/services/capacitorConnector';
@@ -41,6 +42,8 @@ export default function App() {
             />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/signup" element={<Navigate to="/register" replace />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
